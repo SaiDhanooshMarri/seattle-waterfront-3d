@@ -1,0 +1,7 @@
+data/raw/
+data/build.log
+data/overview.png
+videos/
+__pycache__/
+_not_for_release/
+HANDOFF.md

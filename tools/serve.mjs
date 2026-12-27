@@ -1,0 +1,2 @@
+// Serves this folder on this computer only and opens the viewer in the default browser. Started by "Open Seattle.bat".
+import { serve } from '../test/browser.mjs'; import { exec } from 'child_process'; let srv; for (const p of [8123, 8124, 8125, 0]) try { srv = await new Promise((ok, no) => { serve(p).then(ok, no); }); break; } catch { } const url = `http://127.0.0.1:${srv.address().port}/index.html`; console.log('Seattle is open at ' + url + '\nClose this window to stop it.'); if (!process.argv.includes('quiet')) exec(`start "" "${url}"`);

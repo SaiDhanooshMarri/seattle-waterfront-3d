@@ -1,0 +1,4 @@
+// Named settings of the scene: time of day and weather. Any hour between them works as well (City.setTime).
+export const LIGHT = { morning: { hour: 8.7, haze: 1 / 4200, ev: 1.3 }, midday: { hour: 12.4, haze: 1 / 9000 }, golden: { hour: 16.98, haze: 1 / 7600 }, dusk: { hour: 17.5, haze: 1 / 6500 }, night: { hour: 21, haze: 1 / 7000 } };
+export const WEATHER = { fair: { clouds: .5, over: 0, wet: .18, k: 1 }, clear: { clouds: .12, over: 0, wet: .05, k: .7 }, cloudy: { clouds: 1, over: .94, wet: .14, k: 1.7 }, rain: { clouds: .85, over: .38, wet: .9, k: 1.4 } };
+export function setLook(city, light = city.light || 'golden', weather = city.weather || 'fair', more = {}) { const l = LIGHT[light], w = WEATHER[weather]; city.light = light; city.weather = weather; city.setTime(l.hour, { clouds: w.clouds, over: w.over, wet: w.wet, haze: l.haze * w.k, ev: l.ev || 1, ...more }); }

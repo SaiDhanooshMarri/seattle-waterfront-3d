@@ -1,0 +1,19 @@
+// Collects every solid thing exactly where the viewer draws it (open the page with &keep), and measures distances in the picture.
+// Used only by tools/export_solid.mjs; the viewer itself does not load this file.
+import * as THREE from 'three';
+const r3 = v => Math.round(v * 1000) / 1000;
+export function gather(c) {
+  const out = { crowds: [], hulls: {}, parts: [], stairs: c.stairLog || [], stairRails: c.stairRails || [], rails: c.railLog || [], wires: c.wireLines || [], parked: 0 };
+  let id = null, buf = []; for (const e of c.partLog) { if (Array.isArray(e)) buf.push(e.map(r3)); else if (e.awning) buf.push(e.awning.map(p => p.map(r3))); else { out.parts.push(e); } if (!Array.isArray(e) && !e.awning) id = e.id; }
+  out.boxes = buf; for (const k of c.crowds) { if (!k.solid) continue; const g = k.g; g.computeBoundingBox(); const b = g.boundingBox; out.crowds.push({ kind: k.solid, lo: b.min.toArray().map(r3), hi: b.max.toArray().map(r3), M: Array.from(k.M, v => Math.round(v * 1e4) / 1e4), arm: k.solid === 'signal' ? k.items[0].d.arm : undefined, d: k.items.map(i => i.d ? { h: i.d.h, r: i.d.r2, b: i.d.b, tr: i.d.tr, sp: i.d.sp, arm: i.d.arm, phase: i.d.phase } : 0) }); }
+  for (const k of ['sedan', 'hatch', 'suv', 'van', 'pickup', 'ambulance', 'bus']) { const p = c.vehicleGeos[k].attributes.position.array, s = new Set(); for (let i = 0; i < p.length; i += 3) s.add([p[i], p[i + 1], p[i + 2]].map(v => Math.round(v * 50) / 50).join()); out.hulls[k] = [...s].map(v => v.split(',').map(Number)); }
+  return out;
+}
+/** hides what is not part of the solid world: people, moving cars, leaves, plants, birds */
+export function onlySolid(c) { const keep = new Set(c.crowds.filter(k => k.solid || k.wood).map(k => k.mesh)), hide = []; c.scene.traverse(o => { if (o.isInstancedMesh && !keep.has(o) || o.geometry?.isInstancedBufferGeometry || o.isPoints || o === c.water || o === c.ferry || o.name === 'wires' || o.material?.name === 'paint' || o.name === 'horizon' || o.isSkinnedMesh) hide.push(o); }); hide.forEach(o => { o.visible = false; o.layers.mask = 0; }); for (const k of c.crowds) if (k.solid && !k.plan) { k.far = 1e9; if (k.solid.startsWith('car_') && k.solid !== 'car_covered') k.near = 0; k.fill(); } return hide.length; }
+/** straight distance from the camera in metres for a w x h grid of picture points; 0 = nothing hit */
+export function range(c, w, h) {
+  c.camera.updateMatrixWorld(); const r = c.renderer, t = new THREE.WebGLRenderTarget(w, h, { type: THREE.FloatType, format: THREE.RGBAFormat, depthBuffer: true, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: new THREE.DepthTexture(w, h, THREE.FloatType) }), o = new THREE.WebGLRenderTarget(w, h, { type: THREE.FloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+  r.setRenderTarget(t); r.setClearColor(0, 0); r.clear(); r.render(c.scene, c.camera); const m = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: 'out vec2 q; void main(){ q = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: 'precision highp float; in vec2 q; uniform highp sampler2D d; uniform mat4 I; out vec4 o; void main(){ float z = texture(d, q).r; vec4 p = I * vec4(vec3(q, z) * 2. - 1., 1.); o = vec4(z >= 1. ? 0. : length(p.xyz / p.w)); }', uniforms: { d: { value: t.depthTexture }, I: { value: c.camera.projectionMatrixInverse.clone() } }, depthTest: false, depthWrite: false });
+  const s = new THREE.Scene(), g = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m); g.frustumCulled = false; s.add(g); r.setRenderTarget(o); r.render(s, c.camera); const a = new Float32Array(w * h * 4), b = new Float32Array(w * h); r.readRenderTargetPixels(o, 0, 0, w, h, a); for (let i = 0; i < w * h; i++) b[i] = a[i * 4]; r.setRenderTarget(null); t.dispose(); o.dispose(); m.dispose(); return b;
+}

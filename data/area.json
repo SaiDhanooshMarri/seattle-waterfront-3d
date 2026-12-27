@@ -1,0 +1,3 @@
+{"name": "seattle_waterfront", "lat": 47.6055, "lon": -122.3392, "half": [300, 300], "near": 520, "context": 1300, "angle": 31.7,
+ "lidar": "WA_KingCo_1_2021", "lidar_depth": 9, "lidar_near": 480, "horizon": [47.2, -123.6, 48.0, -122.3],
+ "water": 1.3, "seawall_x": -67, "promenade_x": -47, "shed_x": -70, "deck": 4.9, "seed": 7}

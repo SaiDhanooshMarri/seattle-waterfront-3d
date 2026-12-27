@@ -1,0 +1,220 @@
+{
+ "ground": [
+  {
+   "name": "asphalt_02",
+   "size": 3.0,
+   "mean": [
+    0.112,
+    0.1104,
+    0.0983
+   ]
+  },
+  {
+   "name": "concrete_floor_worn_001",
+   "size": 3.0,
+   "mean": [
+    0.0931,
+    0.0942,
+    0.0891
+   ]
+  },
+  {
+   "name": "rectangular_paving",
+   "size": 2.0,
+   "mean": [
+    0.2148,
+    0.1511,
+    0.093
+   ]
+  },
+  {
+   "name": "square_cobblestone",
+   "size": 2.0,
+   "mean": [
+    0.1529,
+    0.1206,
+    0.0718
+   ]
+  },
+  {
+   "name": "wood_planks_grey",
+   "size": 1.5,
+   "mean": [
+    0.0638,
+    0.0608,
+    0.0531
+   ]
+  },
+  {
+   "name": "brown_mud_leaves_01",
+   "size": 1.3,
+   "mean": [
+    0.1388,
+    0.0996,
+    0.0376
+   ]
+  }
+ ],
+ "wall": [
+  {
+   "name": "own brick red",
+   "size": 2.4384,
+   "mean": [
+    0.3054,
+    0.1524,
+    0.111
+   ]
+  },
+  {
+   "name": "own brick buff",
+   "size": 2.4384,
+   "mean": [
+    0.4336,
+    0.3418,
+    0.2345
+   ]
+  },
+  {
+   "name": "own brick dark",
+   "size": 2.4384,
+   "mean": [
+    0.1319,
+    0.0848,
+    0.0707
+   ]
+  },
+  {
+   "name": "granite_tile_03",
+   "size": 1.8,
+   "mean": [
+    0.1316,
+    0.1069,
+    0.0872
+   ]
+  },
+  {
+   "name": "concrete_wall_006",
+   "size": 2.0,
+   "mean": [
+    0.1081,
+    0.0835,
+    0.0619
+   ]
+  },
+  {
+   "name": "white_stucco",
+   "size": 2.0,
+   "mean": [
+    0.6803,
+    0.6526,
+    0.6284
+   ]
+  },
+  {
+   "name": "box_profile_metal_sheet",
+   "size": 2.0,
+   "mean": [
+    0.1446,
+    0.0192,
+    0.0087
+   ]
+  },
+  {
+   "name": "weathered_plank_siding",
+   "size": 1.57,
+   "mean": [
+    0.0733,
+    0.048,
+    0.0327
+   ]
+  },
+  {
+   "name": "rock_wall_08",
+   "size": 1.8,
+   "mean": [
+    0.0862,
+    0.0732,
+    0.0578
+   ]
+  },
+  {
+   "name": "gravel_concrete_03",
+   "size": 2.1,
+   "mean": [
+    0.1042,
+    0.1034,
+    0.0877
+   ]
+  }
+ ],
+ "credits": [
+  [
+   "asphalt_02",
+   "Rob Tuytel"
+  ],
+  [
+   "concrete_floor_worn_001",
+   "Dimitrios Savva, Rico Cilliers"
+  ],
+  [
+   "rectangular_paving",
+   "Dimitrios Savva"
+  ],
+  [
+   "square_cobblestone",
+   "Sơn Nguyễn"
+  ],
+  [
+   "wood_planks_grey",
+   "Rob Tuytel"
+  ],
+  [
+   "brown_mud_leaves_01",
+   "Rob Tuytel"
+  ],
+  [
+   "granite_tile_03",
+   "Charlotte Baglioni"
+  ],
+  [
+   "concrete_wall_006",
+   "Dario Barresi, Charlotte Baglioni"
+  ],
+  [
+   "white_stucco",
+   "Amal Kumar"
+  ],
+  [
+   "box_profile_metal_sheet",
+   "Amal Kumar"
+  ],
+  [
+   "weathered_plank_siding",
+   "Dimitrios Savva"
+  ],
+  [
+   "rock_wall_08",
+   "Amal Kumar"
+  ],
+  [
+   "gravel_concrete_03",
+   "Charlotte Baglioni"
+  ],
+  [
+   "covered_car",
+   "MP"
+  ],
+  [
+   "outdoor_table_chair_set_01",
+   "James Ray Cock"
+  ],
+  [
+   "exterior_aircon_unit",
+   "Monsta3D"
+  ],
+  [
+   "planter_box_02",
+   "James Ray Cock"
+  ]
+ ]
+}

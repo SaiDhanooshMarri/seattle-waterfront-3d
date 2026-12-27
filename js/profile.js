@@ -1,0 +1,7 @@
+// Measures what the picture costs on the graphics card, step by step. Used by test/perf.mjs.
+export async function gpuTime(city, n = 24, draw = () => city.draw()) {
+  const gl = city.renderer.getContext(), x = gl.getExtension('EXT_disjoint_timer_query_webgl2'), out = []; const px = new Uint8Array(4), sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  for (let i = 0; i < n; i++) { city.update(city.time + 1 / 60); const q = x && gl.createQuery(); if (q) gl.beginQuery(x.TIME_ELAPSED_EXT, q); const t0 = performance.now(); draw(); const cpu = performance.now() - t0; if (q) gl.endQuery(x.TIME_ELAPSED_EXT); sync(); const full = performance.now() - t0; let gpu = null; if (q) { for (let k = 0; k < 200 && !gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE); k++) await new Promise(r => setTimeout(r, 1)); if (!gl.getParameter(x.GPU_DISJOINT_EXT)) gpu = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6; gl.deleteQuery(q); } if (i > 5) out.push([gpu ?? full, cpu, full]); }
+  const med = k => out.map(o => o[k]).sort((a, b) => a - b)[out.length >> 1]; return { gpu: +med(0).toFixed(2), cpu: +med(1).toFixed(2), whole: +med(2).toFixed(2), timer: !!x };
+}
+export function triangles(city) { const L = []; city.scene.traverseVisible(o => { if (o.isMesh) { const g = o.geometry, n = (g.index ? g.index.count : g.attributes.position.count) / 3 * (o.isInstancedMesh ? o.count : g.isInstancedBufferGeometry ? g.instanceCount : 1); L.push([o.name || o.material.name, Math.round(n), o.isInstancedMesh ? o.count : 1]); } }); return L.sort((a, b) => b[1] - a[1]); }
