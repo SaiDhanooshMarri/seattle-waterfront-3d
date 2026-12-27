@@ -2,9 +2,14 @@
 import base64, json, os, sys, zlib
 import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+def raster(o, kind):
+    """a stored raster as rows x columns x channels; filter 'planes': see pack_tiles.py"""
+    a = np.frombuffer(zlib.decompress(base64.b64decode(o['data'])), kind)
+    if o.get('filter') != 'planes': return a.reshape(o['h'], o['w'], -1)
+    return np.moveaxis(np.cumsum(np.cumsum(a.reshape(-1, o['h'], o['w']), 1, dtype=a.dtype), 2, dtype=a.dtype), 0, -1)
 class Scene:
     def __init__(s, path=None):
-        s.d = json.load(open(path or os.path.join(ROOT, 'data', 'seattle_waterfront.scene.json'), encoding='utf-8')); s.HX, s.HY = s.d['half']; h = s.d['height']; s.H = np.frombuffer(zlib.decompress(base64.b64decode(h['data'])), '<u2').reshape(h['h'], h['w']) * h['scale'] + h['offset']; m = s.d['masks']; s.M = np.frombuffer(zlib.decompress(base64.b64decode(m['data'])), np.uint8).reshape(m['h'], m['w'], 4); s.step = m['step']; s.kerb = s.d['kerb']; s.set_ramps()
+        s.d = json.load(open(path or os.path.join(ROOT, 'data', 'seattle_waterfront.scene.json'), encoding='utf-8')); s.HX, s.HY = s.d['half']; h = s.d['height']; s.H = raster(h, '<u2')[..., 0] * h['scale'] + h['offset']; m = s.d['masks']; s.M = raster(m, 'u1'); s.step = m['step']; s.kerb = s.d['kerb']; s.set_ramps()
     def ground(s, x, y):                                  # the same two triangles per square metre as in the viewer
         u, v = min(max(x + s.HX, 0), s.H.shape[1] - 1.001), min(max(y + s.HY, 0), s.H.shape[0] - 1.001); i, j = int(u), int(v); p, q = u - i, v - j; a, b, c, d = s.H[j, i], s.H[j, i + 1], s.H[j + 1, i], s.H[j + 1, i + 1]; return float(a + (b - a) * p + (d - b) * q if p > q else a + (d - c) * p + (c - a) * q)
     def chan(s, k, x, y):
@@ -26,6 +31,6 @@ class Scene:
                 if abs(dx * r['n'][0] + dy * r['n'][1]) < 3: f = min(f, max(.06, kd / r['l'], (a - r['w']) / r['f']))
         return s.kerb * f
     def kinds(s, c=1):
-        k = s.d['kinds']; D = np.frombuffer(zlib.decompress(base64.b64decode(k['data'])), 'u1').reshape(k['h'], k['w'], 4)[..., c]
+        k = s.d['kinds']; D = raster(k, 'u1')[..., c]
         return lambda x, y: D[min(max(int((y + s.HY) / k['step']), 0), k['h'] - 1), min(max(int((x + s.HX) / k['step']), 0), k['w'] - 1)] / 255
     def surface(s, x, y): kd = s.kerb_dist(x, y); return s.ground(x, y) + (s.kerb_at(x, y, kd) if kd > 0 else 0)

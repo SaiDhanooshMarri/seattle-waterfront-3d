@@ -1,8 +1,11 @@
 // Reads the scene file: unpacks its rasters and answers "how high is the ground here", "how far is the kerb".
 import * as THREE from 'three';
-const unpack = async (o, T) => { const b = Uint8Array.from(atob(o.data), c => c.charCodeAt(0)); return new T(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()); };
+import { get } from './early.js';
+import { drop } from './nums.js';
+export const unpack = async (o, T) => { const b = Uint8Array.from(atob(o.data), c => c.charCodeAt(0)), a = new T(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()); if (o.filter !== 'planes') return a; const w = o.w, m = w * o.h, C = a.length / m, r = new T(a.length);
+  for (let c = 0; c < C; c++) for (let j = 0, i = c * m; j < o.h; j++) for (let k = 0, s = 0, q = (j * w) * C + c, up = q - w * C; k < w; k++, i++, q += C, up += C) { s += a[i]; r[q] = s + (j ? r[up] : 0); } drop(a); return r; };      // differences to the neighbours, see tools/pack_tiles.py
 export async function loadScene(url) {
-  const s = await (await fetch(url)).json(), S = { ...s }, [HX, HY] = s.half; [S.h, S.masksD, S.kindsD, S.skyD, S.wh, S.wm] = await Promise.all([unpack(s.height, Uint16Array), unpack(s.masks, Uint8Array), unpack(s.kinds, Uint8Array), unpack(s.sky, Uint8Array), unpack(s.wide.height, Uint16Array), unpack(s.wide.masks, Uint8Array)]); S.HX = HX; S.HY = HY;
+  const s = await get(url).json(), S = { ...s }, [HX, HY] = s.half; [S.h, S.masksD, S.kindsD, S.skyD, S.wh, S.wm] = await Promise.all([unpack(s.height, Uint16Array), unpack(s.masks, Uint8Array), unpack(s.kinds, Uint8Array), unpack(s.sky, Uint8Array), unpack(s.wide.height, Uint16Array), unpack(s.wide.masks, Uint8Array)]); S.HX = HX; S.HY = HY;
   const H = s.height, clamp = (v, a, b) => v < a ? a : v > b ? b : v; S.hAt = (i, j) => S.h[clamp(j, 0, H.h - 1) * H.w + clamp(i, 0, H.w - 1)] * H.scale + H.offset;
   /** ground height without the kerb step; same two triangles per square metre as the drawn mesh */
   S.ground = (x, y) => { const u = clamp(x + HX, 0, H.w - 1.001), v = clamp(y + HY, 0, H.h - 1.001), i = u | 0, j = v | 0, p = u - i, q = v - j, a = S.hAt(i, j), b = S.hAt(i + 1, j), c = S.hAt(i, j + 1), d = S.hAt(i + 1, j + 1); return p > q ? a + (b - a) * p + (d - b) * q : a + (d - c) * p + (c - a) * q; };

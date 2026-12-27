@@ -4,8 +4,10 @@ Concepts used: ear clipping and merging of triangles into convex pieces (Hertel 
 import json, math, os, sys
 import numpy as np
 from scipy.spatial import ConvexHull
-from scene_io import Scene, ROOT
-S = Scene(); d = S.d; J = json.load(open(os.path.join(ROOT, 'data', 'raw', 'solids.json'))); LN = json.load(open(os.path.join(ROOT, 'data', 'lanes.json')))
+from scene_io import Scene, ROOT, raster
+TILE = sys.argv[1] if len(sys.argv) > 1 else ''              # a tile of the larger area: n, s, ne, e, se (no lanes, no far houses)
+S = Scene(os.path.join(ROOT, 'data', f'tile_{TILE}.scene.json') if TILE else None); d = S.d; J = json.load(open(os.path.join(ROOT, 'data', 'raw', f'solids_{TILE}.json' if TILE else 'solids.json'))); LN = json.load(open(os.path.join(ROOT, 'data', 'lanes.json')))
+if TILE: LN = dict(LN, lanes=[]); OFF = json.load(open(os.path.join(ROOT, 'data', 'tiles', TILE + '.area.json')))['offset']
 KIND = ['building', 'parapet', 'building_part', 'awning', 'far_building', 'kerb', 'stairs', 'handrail', 'rail_post', 'rail_panel', 'lamp', 'raillamp', 'signal', 'hydrant', 'bin', 'meter', 'bench', 'bikerack', 'bollard', 'cabinet', 'sign', 'newsbox', 'bike', 'cafe', 'planter', 'roof_unit', 'board', 'parcels', 'crates', 'car', 'tree_trunk', 'tree_crown', 'wire', 'pile', 'float', 'boat']; KI = {k: i for i, k in enumerate(KIND)}
 prim, cvx, obj = [], [], []; BOX, CYL, CAP, ELL = range(4)
 def quat(R):
@@ -167,21 +169,21 @@ for K in d['kerbs']:
             p, q = a + (b - a) * i / m, a + (b - a) * (i + 1) / m; c = max(1, math.ceil(l / m / .4)) if np.hypot(*(RP - (p + q) / 2).T).min() < 3.2 else 1; pts += [p + (q - p) * j / c for j in range(1, c + 1)]
     for a, b in zip(pts, pts[1:]):
         l = np.hypot(*(b - a)); m = (a + b) / 2
-        if l < .02 or abs(m).max() > S.HX - .2 or S.shore_dist(*m) < .3: continue
+        if l < .02 or abs(m[0]) > S.HX - .2 or abs(m[1]) > S.HY - .2 or S.shore_dist(*m) < .3: continue
         u = (b - a) / l; n = np.array([-u[1], u[0]]); n = n if S.kerb_dist(*(m + n * .3)) > S.kerb_dist(*(m - n * .3)) else -n; wd = .5 if S.kerb_dist(*(m + n * .5)) > .2 else .25; z = lambda p: S.ground(*p) + S.kerb_at(*p, max(.0, (p - m) @ n)); za, zb, zi, zo = z(a), z(b), z(m + n * wd), z(m)
         e1 = np.array([*(u * l), zb - za]); e1 /= np.linalg.norm(e1); e2 = np.array([*(n * wd), zi - zo]); e2 -= e1 * (e2 @ e1); e2 /= np.linalg.norm(e2); up = np.cross(e1, e2)
         if up[2] < 0: e1 = -e1; up = -up
         add(BOX, 'kerb', np.array([*(m + n * wd / 2), (zo + zi + (za + zb) / 2 - zo) / 2 + 0 * zi]) - up * .2, (l / 2 + .01, wd / 2, .2), np.c_[e1, e2, up]); nk += 1
 # what kind of place is where: 0.5 m raster
-KD = S.d['kinds']; plant, deck = S.kinds(1), S.kinds(2); N = int(2 * S.HX / .5); lab = np.zeros((N, N), np.uint8); LAB = ['water', 'street', 'sidewalk', 'crossing', 'planting', 'building', 'parking', 'deck', 'steep', 'stairs', 'ramp']; cs = [(np.array(c['a']), np.array(c['b']), c['width']) for c in d['crossings']]; G = lambda x, y: S.ground(x, y)
-for j in range(N):
+KD = S.d['kinds']; plant, deck = S.kinds(1), S.kinds(2); N = int(2 * S.HX / .5); NY = int(2 * S.HY / .5); lab = np.zeros((NY, N), np.uint8); LAB = ['water', 'street', 'sidewalk', 'crossing', 'planting', 'building', 'parking', 'deck', 'steep', 'stairs', 'ramp']; cs = [(np.array(c['a']), np.array(c['b']), c['width']) for c in d['crossings']]; G = lambda x, y: S.ground(x, y)
+for j in range(NY):
     for i in range(N):
         x, y = -S.HX + (i + .5) * .5, -S.HY + (j + .5) * .5; a = int((y + S.HY) / S.step), int((x + S.HX) / S.step); k, s, w, lot = S.M[a]
         if s < 128: continue
         if w == 0: lab[j, i] = 5; continue
         if k <= 128: lab[j, i] = 6 if lot > 127 else 1; continue
         gx, gy = G(x + 1, y) - G(x - 1, y), G(x, y + 1) - G(x, y - 1); lab[j, i] = 4 if plant(x, y) > .5 else 8 if gx * gx + gy * gy > .5 else 6 if lot > 127 else 7 if deck(x, y) > .5 else 2
-yy, xx = np.mgrid[0:N, 0:N] * .5 + .25 - S.HX
+yy, xx = np.mgrid[0:NY, 0:N] * .5 + .25; yy -= S.HY; xx -= S.HX
 def fill(a, u, L, W0, W1, v, only):
     p, q = (xx - a[0]) * u[0] + (yy - a[1]) * u[1], -(xx - a[0]) * u[1] + (yy - a[1]) * u[0]; m = (p >= L[0]) & (p <= L[1]) & (q >= W0) & (q <= W1) & np.isin(lab, only); lab[m] = v
 for a, b, w in cs: l = np.hypot(*(b - a)); fill(a, (b - a) / l, (-1, l + 1), -w / 2, w / 2, 3, [1])
@@ -206,13 +208,14 @@ for i in range(len(LP)):
 Pm = np.array([p[3:] for p in prim], np.float32); cv = [c[2] for c in cvx]; ob = np.array([o[1:] for o in obj], np.float32); st = [(i, s, p) for i, l in enumerate(LN['lanes']) for s, p in l['stops']]
 meta = dict(name='seattle_v1', geometry='v1', about='Solid world of the scene "Seattle waterfront". Metres; x uphill, y along the shore, z up (NAVD88). An approximation: not for navigation, surveying or safety use.', licence='Derived from OpenStreetMap, (c) OpenStreetMap contributors, https://www.openstreetmap.org/copyright. This file is available under the Open Database License 1.0, https://opendatacommons.org/licenses/odbl/1-0/. Heights: U.S. Geological Survey, 3DEP (public domain).', origin=d['origin'], half=d['half'], water=d['water'], kerb=d['kerb'], kinds=KIND, labels=LAB, prim_types=['box', 'cylinder', 'capsule', 'ellipsoid'], unseen=['rail_panel'], signal=dict(cycle=LN['signal']['cycle'], green=LN['signal']['green'], yellow=LN['signal']['yellow'], phase_start=[0, LN['signal']['cycle'] / 2]), mask_step=S.step, label_step=.5, lane_street=[l['street'] for l in LN['lanes']])
 W = d['wide']['height']; import base64, zlib
-WM = d['wide']['masks']; land = np.frombuffer(zlib.decompress(base64.b64decode(WM['data'])), np.uint8).reshape(WM['h'], WM['w'], 2)[..., 1]; FG = np.frombuffer(zlib.decompress(base64.b64decode(W['data'])), '<u2').reshape(W['h'], W['w']) * W['scale'] + W['offset']; q = np.clip((np.arange(W['w']) / (W['w'] - 1) * WM['w']).astype(int), 0, WM['w'] - 1); FG = np.where(land[np.ix_(q, q)] < 120, d['water'] - 5.3, FG)
-out = os.path.join(ROOT, 'data', 'seattle_v1.solid.npz')
-if os.path.exists(os.path.join(ROOT, 'data', 'seattle_v1.frozen.json')): out = os.path.join(ROOT, 'data', 'raw', 'candidate.solid.npz'); print('geometry v1 is frozen: writing a candidate, compare it with tools/freeze.py check')
+WM = d['wide']['masks']; land = raster(WM, 'u1')[..., 1]; FG = raster(W, '<u2')[..., 0] * W['scale'] + W['offset']; q = np.clip((np.arange(W['w']) / (W['w'] - 1) * WM['w']).astype(int), 0, WM['w'] - 1); FG = np.where(land[np.ix_(q, q)] < 120, d['water'] - 5.3, FG)
+if TILE: meta.update(name='seattle_large_' + TILE, geometry='v2', offset=OFF)
+out = os.path.join(ROOT, 'data', f'seattle_large_{TILE}.solid.npz' if TILE else 'seattle_v1.solid.npz')
+if not TILE and os.path.exists(os.path.join(ROOT, 'data', 'seattle_v1.frozen.json')): out = os.path.join(ROOT, 'data', 'raw', 'candidate.solid.npz'); print('geometry v1 is frozen: writing a candidate, compare it with tools/freeze.py check')
 np.savez_compressed(out, meta=np.array(json.dumps(meta)), ground=np.round(S.H * 100).astype(np.int16), kerb_dist=S.M[..., 0], shore_dist=S.M[..., 1], label=lab, far_ground=np.round(FG * 100).astype(np.int16),
     ramps=np.array([[*r['p'], *r['n'], r['w'], r['l'], r['f']] for r in d['ramps']], np.float32), prim_type=np.array([p[0] for p in prim], np.uint8), prim_kind=np.array([p[1] for p in prim], np.uint8), prim_obj=np.array([p[2] for p in prim], np.int32), prim_pos=Pm[:, :3], prim_quat=Pm[:, 3:7], prim_size=Pm[:, 7:10],
     cvx_kind=np.array([c[0] for c in cvx], np.uint8), cvx_obj=np.array([c[1] for c in cvx], np.int32), cvx_start=np.r_[0, np.cumsum([len(c) for c in cv])].astype(np.int32), cvx_vert=np.vstack(cv).astype(np.float32), obj_kind=np.array([o[0] for o in obj], np.uint8), obj_pos=ob[:, :3], obj_yaw=ob[:, 3],
-    lane_start=np.r_[0, np.cumsum([len(p) for p in LP])].astype(np.int32), lane_xy=np.vstack(LP).astype(np.float32), stop_lane=np.array([s[0] for s in st], np.int32), stop_s=np.array([s[1] for s in st], np.float32), stop_phase=np.array([s[2] for s in st], np.uint8), stop_lines=np.array([[*s['a'], *s['b']] for s in d['stop_lines']], np.float32), crossings=np.array([[*c['a'], *c['b'], c['width']] for c in d['crossings']], np.float32),
+    lane_start=np.r_[0, np.cumsum([len(p) for p in LP])].astype(np.int32), lane_xy=np.vstack(LP or [np.zeros((0, 2))]).astype(np.float32), stop_lane=np.array([s[0] for s in st], np.int32), stop_s=np.array([s[1] for s in st], np.float32), stop_phase=np.array([s[2] for s in st], np.uint8), stop_lines=np.array([[*s['a'], *s['b']] for s in d['stop_lines']], np.float32), crossings=np.array([[*c['a'], *c['b'], c['width']] for c in d['crossings']], np.float32),
     turn=np.array([[t[0], t[2], t[4]] for t in turns], np.int32), turn_s=np.array([[t[1], t[3]] for t in turns], np.float32), turn_xy=np.array([t[5] for t in turns], np.float32), signal_pos=np.array([[M[12], M[13], M[14], math.atan2(M[1], M[0]), e['phase']] for w in J['crowds'] if w['kind'] == 'signal' for M, e in zip(np.array(w['M']).reshape(-1, 16), w['d'])], np.float32))
 from collections import Counter
 print('file MB', round(os.path.getsize(out) / 1e6, 2), 'primitives', len(prim), 'convex pieces', len(cvx), 'objects', len(obj), 'kerb stones', nk, 'house parts kept', kept, 'of', len(J['boxes']), 'lanes', len(LP), 'turns', len(turns)); print(Counter(KIND[p[1]] for p in prim)); print(Counter(KIND[c[0]] for c in cvx)); print({LAB[k]: int(v) // 4 for k, v in zip(*np.unique(lab, return_counts=True))}, 'm2')

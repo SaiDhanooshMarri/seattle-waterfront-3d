@@ -8,14 +8,23 @@
 import json, math, os
 import numpy as np
 FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data', 'seattle_v1.solid.npz')
+PARK = os.path.join(os.path.dirname(FILE), 'park_v1.solid.npz')
 COLOUR = dict(building=(.62, .56, .50), far_building=(.55, .55, .56), parapet=(.50, .46, .42), building_part=(.45, .43, .42), awning=(.25, .35, .45), kerb=(.62, .60, .56), tree_trunk=(.32, .24, .17), tree_crown=(.45, .50, .20, .75), car=(.30, .36, .46), wire=(.05, .05, .05), pile=(.30, .24, .18), float=(.45, .38, .28), hydrant=(.65, .10, .05), rail_panel=(.5, .5, .5, .15), stairs=(.58, .55, .50), boat=(.80, .80, .78))
 SMALL = ('wire', 'rail_post', 'bike', 'bikerack', 'meter', 'sign', 'board', 'parcels', 'crates', 'building_part')
 
 class City:
-    def __init__(self, path=FILE):
+    def __init__(self, path=FILE, park=False):
+        """park=True adds the optional layer park_v1 (planted park, pier with playground, observation wheel); the default is geometry v1 alone"""
         with np.load(path) as f: self.a = {k: f[k] for k in f.files}
-        self.meta = json.loads(str(self.a.pop('meta'))); m = self.meta; self.kinds, self.labels = m['kinds'], m['labels']; self.half, self.water, self.kerb = m['half'], m['water'], m['kerb']; self.z = self.a['ground'].astype(np.float32) * .01
+        self.meta = json.loads(str(self.a.pop('meta')))
+        if park: self._add_layer(PARK)
+        m = self.meta; self.kinds, self.labels = m['kinds'], m['labels']; self.half, self.water, self.kerb = m['half'], m['water'], m['kerb']; self.z = self.a['ground'].astype(np.float32) * .01
         a = math.radians(m['origin']['angle_deg']); self._c, self._s = math.cos(a), math.sin(a); s = self.a['lane_start']; self.lanes = [self.a['lane_xy'][s[i]:s[i + 1]] for i in range(len(s) - 1)]
+
+    def _add_layer(self, path):
+        with np.load(path) as f: b = {k: f[k] for k in f.files}
+        names = json.loads(str(b['meta']))['kinds']; have = self.meta['kinds']; have += [k for k in names if k not in have]; b['prim_kind'] = np.array([have.index(k) for k in names])[b['prim_kind']]; b['prim_obj'] = b['prim_obj'] + 100000
+        for k in ('prim_type', 'prim_kind', 'prim_obj', 'prim_pos', 'prim_quat', 'prim_size'): self.a[k] = np.concatenate([self.a[k], b[k].astype(self.a[k].dtype)])
 
     # ---- ground (all functions take numbers or arrays)
     def ground(self, x, y):
@@ -78,12 +87,12 @@ class City:
         far     houses outside the detailed square up to this distance; 0 = none
         small   False leaves out wires, bicycles, meters, signs, railing posts, parcels and small parts of houses"""
         import mujoco as mj
-        s = spec or mj.MjSpec(); w = s.worldbody; A = self.a; H = self.half[0]; x0, y0, x1, y1 = area or (-H, -H, H, H); x0, y0, x1, y1 = max(x0, -H), max(y0, -H), min(x1, H), min(y1, H); kind = self.kinds; T = [mj.mjtGeom.mjGEOM_BOX, mj.mjtGeom.mjGEOM_CYLINDER, mj.mjtGeom.mjGEOM_CAPSULE, mj.mjtGeom.mjGEOM_ELLIPSOID]
+        s = spec or mj.MjSpec(); w = s.worldbody; A = self.a; H, HY = self.half[0], self.half[1]; x0, y0, x1, y1 = area or (-H, -HY, H, HY); x0, y0, x1, y1 = max(x0, -H), max(y0, -HY), min(x1, H), min(y1, HY); kind = self.kinds; T = [mj.mjtGeom.mjGEOM_BOX, mj.mjtGeom.mjGEOM_CYLINDER, mj.mjtGeom.mjGEOM_CAPSULE, mj.mjtGeom.mjGEOM_ELLIPSOID]
         nx, ny = int(round((x1 - x0) / grid)) + 1, int(round((y1 - y0) / grid)) + 1; X, Y = np.meshgrid(np.linspace(x0, x1, nx), np.linspace(y0, y1, ny)); k = self.kerb_dist(X, Y); z = self.ground(X, Y); up = k > (grid if grid <= .25 else 0); z = np.where(up, z + self._kerb_grid(X, Y, k), z); z = np.where(self.shore_dist(X, Y) < 0, self.water - 5.3, z); lo, hi = float(z.min()), float(z.max())
         s.add_hfield(name='city_ground', nrow=ny, ncol=nx, size=[(x1 - x0) / 2, (y1 - y0) / 2, max(hi - lo, .01), 2.], userdata=((z - lo) / max(hi - lo, .01)).astype(np.float32).ravel()); w.add_geom(name='city_ground', type=mj.mjtGeom.mjGEOM_HFIELD, hfieldname='city_ground', pos=[(x0 + x1) / 2, (y0 + y1) / 2, lo], rgba=[.42, .42, .42, 1], group=1)
         w.add_geom(name='city_water', type=mj.mjtGeom.mjGEOM_PLANE, size=[1500, 1500, 10], pos=[0, 0, self.water], rgba=[.10, .22, .28, .8], contype=0, conaffinity=0, group=2)
         if area is None and far:
-            F = A['far_ground'] * .01; n = F.shape[0]; h = (n - 1) * 5.; g = np.linspace(-h, h, n); m = (np.abs(g)[None] < H) & (np.abs(g)[:, None] < H); F = np.where(m, F.min() - 1, F); a, b = float(F.min()), float(F.max()); s.add_hfield(name='far_ground', nrow=n, ncol=n, size=[h, h, b - a, 2.], userdata=((F - a) / (b - a)).astype(np.float32).ravel()); w.add_geom(name='far_ground', type=mj.mjtGeom.mjGEOM_HFIELD, hfieldname='far_ground', pos=[0, 0, a], rgba=[.40, .40, .38, 1], group=1)
+            F = A['far_ground'] * .01; n = F.shape[0]; h = (n - 1) * 5.; g = np.linspace(-h, h, n); m = (np.abs(g)[None] < H) & (np.abs(g)[:, None] < HY); F = np.where(m, F.min() - 1, F); a, b = float(F.min()), float(F.max()); s.add_hfield(name='far_ground', nrow=n, ncol=n, size=[h, h, b - a, 2.], userdata=((F - a) / (b - a)).astype(np.float32).ravel()); w.add_geom(name='far_ground', type=mj.mjtGeom.mjGEOM_HFIELD, hfieldname='far_ground', pos=[0, 0, a], rgba=[.40, .40, .38, 1], group=1)
         def style(k): c = COLOUR.get(k, (.35, .36, .36)); return dict(rgba=[*c, *([1] if len(c) == 3 else [])], group=3 if k in self.meta['unseen'] else 1, **(dict(contype=0, conaffinity=0) if k == 'tree_crown' and not crowns else {}))
         skip = {i for i, k in enumerate(kind) if not small and k in SMALL or k == 'tree_crown' and crowns is None or k == 'far_building' and not far}; st = [style(k) for k in kind]; fi = kind.index('far_building'); m = far if area is None else 0
         P, R = A['prim_pos'], np.where(A['prim_type'] == 1, np.maximum(A['prim_size'][:, 0], A['prim_size'][:, 1]), np.linalg.norm(A['prim_size'], axis=1)); e = np.where(A['prim_kind'] == fi, m, 0); lim = lambda x, y, r, e: (x + r > x0 - e) & (x - r < x1 + e) & (y + r > y0 - e) & (y - r < y1 + e)

@@ -7,12 +7,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); RAW = os.pat
 
 class Frame:
     def __init__(s, a):
-        s.a = a; s.t = math.radians(a['angle']); la = math.radians(a['lat'])
+        s.a = a; s.o = a.get('offset', [0, 0]); s.t = math.radians(a['angle']); la = math.radians(a['lat'])
         s.ky = 111132.92 - 559.82 * math.cos(2 * la) + 1.175 * math.cos(4 * la); s.kx = 111412.84 * math.cos(la) - 93.5 * math.cos(3 * la)
     def to(s, lon, lat):
-        e = (np.asarray(lon) - s.a['lon']) * s.kx; n = (np.asarray(lat) - s.a['lat']) * s.ky; c, k = math.cos(s.t), math.sin(s.t); return c * e + k * n, -k * e + c * n
+        e = (np.asarray(lon) - s.a['lon']) * s.kx; n = (np.asarray(lat) - s.a['lat']) * s.ky; c, k = math.cos(s.t), math.sin(s.t); return c * e + k * n - s.o[0], -k * e + c * n - s.o[1]
     def back(s, x, y):
-        c, k = math.cos(s.t), math.sin(s.t); e = c * x - k * y; n = k * x + c * y; return s.a['lon'] + e / s.kx, s.a['lat'] + n / s.ky
+        c, k = math.cos(s.t), math.sin(s.t); x = x + s.o[0]; y = y + s.o[1]; e = c * x - k * y; n = k * x + c * y; return s.a['lon'] + e / s.kx, s.a['lat'] + n / s.ky
 
 class Dem:
     def __init__(s, frame, name, bounds):                  # the server may return a larger area than asked for: the file knows its real extent
@@ -25,8 +25,9 @@ class Dem:
         return (h[j, i] * (1 - p) + h[j, i + 1] * p) * (1 - q) + (h[j + 1, i] * (1 - p) + h[j + 1, i + 1] * p) * q
 
 def load(area):
-    a = json.load(open(area)); f = Frame(a); n = a['name']; osm = json.load(open(os.path.join(RAW, n + '_osm.json'), encoding='utf-8'))['elements']
-    b = json.load(open(os.path.join(RAW, n + '_bounds.json'))); near = Dem(f, n + '_dem_near.tif', b['near']); ctx = Dem(f, n + '_dem_ctx.tif', b['ctx'])
+    a = json.load(open(area)); f = Frame(a); n = a.get('raw', a['name'])                # a tile of the larger area uses the map of the first one
+    osm = json.load(open(os.path.join(RAW, n + '_osm.json'), encoding='utf-8'))['elements']
+    b = json.load(open(os.path.join(RAW, n + '_bounds.json'))); near = Dem(f, a['name'] + '_dem_near.tif', b['near']); ctx = Dem(f, n + '_dem_ctx.tif', b['ctx'])
     return a, f, osm, near, ctx
 
 def area(p): p = np.asarray(p); x, y = p[:, 0], p[:, 1]; return .5 * float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))

@@ -3,8 +3,8 @@ Every file must be named in SOURCES.md; no real business or building names (need
 no missing credits, no file over 25 MB, 60 MB in all. If all is well it writes the exact list of files to release_files.txt. Compressed fields inside the data files and text inside pictures are looked at too."""
 import base64, fnmatch, io, json, os, re, shutil, sys, zipfile, zlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); os.chdir(os.environ.get('RELEASE_ROOT', ROOT)); rd = lambda p: open(p, 'rb').read(); bad = []
-SHIP = ['index.html', 'README.md', 'SOURCES.md', 'LICENSE', '.gitignore', 'Open Seattle.bat', 'js/*.js', 'js/fx/*.js', 'assets/*', 'vendor/three/*', 'data/*.json', 'data/*.npz', 'data/LICENSE.md', 'robot/*.py', 'robot/README.md', 'test/*.mjs', 'tools/*.py', 'tools/*.mjs', 'tools/build_all.sh', 'screenshots/*.jpg', 'release_files.txt', '.nojekyll']
-KEEP_OUT = ('data/raw/', '_not_for_release/', 'drone/', 'vehicles/', 'videos/', '__pycache__', 'screenshots/v', 'screenshots/round', '.lock', '_release_test')
+SHIP = ['index.html', 'README.md', 'SOURCES.md', 'THIRD_PARTY_NOTICES.md', 'tools/film.sh', 'LICENSE', '.gitignore', 'Open Seattle.bat', 'js/*.js', 'js/fx/*.js', 'assets/*', 'vendor/three/*', 'data/*.json', 'data/*.npz', 'data/LICENSE.md', 'robot/*.py', 'robot/README.md', 'test/*.mjs', 'tools/*.py', 'tools/*.mjs', 'tools/build_all.sh', 'tools/build_tiles.sh', 'data/tiles/*.json', 'test/street_check.py', 'screenshots/*.jpg', 'release_files.txt', '.nojekyll']
+KEEP_OUT = ('data/raw/', 'data/traffic.json', '_not_for_release/', 'drone/', 'vehicles/', 'videos/', '__pycache__', 'screenshots/v', 'screenshots/round', '.lock', '_release_test')
 def ship():
     out = []
     for d, _, F in os.walk('.'):
@@ -60,9 +60,11 @@ for p, t in text.items():
         for m in re.finditer(r, t):
             if name == 'e-mail address' and p.startswith('vendor/'): continue
             fail(name, f'{p}: {t[max(0, m.start() - 15):m.end() + 25]!r}'); break
-S = json.loads(rd('data/seattle_waterfront.scene.json').decode('utf-8')); kinds = {b['src'] for b in S['buildings']}
-if kinds - {'lidar', 'map height', 'map levels', 'estimate'}: fail('roof data from an unknown source', kinds)
-if any('name' in b for b in S['buildings']) or any('name' in t for t in S['things']): fail('names on houses or things', 'scene')
+for q in ['data/seattle_waterfront.scene.json'] + [p for p in files if fnmatch.fnmatchcase(p, 'data/tile_*.scene.json')]:
+  S = json.loads(rd(q).decode('utf-8')); kinds = {b['src'] for b in S['buildings']}
+  if kinds - {'lidar', 'map height', 'map levels', 'estimate'}: fail('roof data from an unknown source', f'{q} {kinds}')
+  if any('name' in b for b in S['buildings']) or any('name' in t for t in S['things']): fail('names on houses or things', q)
+  if 'OpenStreetMap' not in text[q]: fail('missing notice', f'OpenStreetMap in {q}')
 # 3 real names from the map
 raw = ROOT.replace(os.sep, '/') + '/data/raw/seattle_waterfront_osm.json'; hits = {}
 if os.path.exists(raw):
@@ -92,7 +94,7 @@ need = {'index.html': ['OpenStreetMap contributors', 'openstreetmap.org/copyrigh
 for p, W in need.items():
     for w in W:
         if w not in text.get(p, ''): fail('missing notice', f'{w!r} in {p}')
-for p in ('data/seattle_waterfront.scene.json', 'data/lanes.json', 'data/traffic.json', 'data/horizon.json', 'data/demo_paths.json', 'data/seattle_v1.solid.npz'):
+for p in ('data/seattle_waterfront.scene.json', 'data/lanes.json', 'data/street_quiet.json', 'data/street_normal.json', 'data/street_busy.json', 'data/horizon.json', 'data/demo_paths.json', 'data/seattle_v1.solid.npz'):
     if p in text and p not in ('data/horizon.json', 'data/demo_paths.json') and 'OpenStreetMap' not in text[p]: fail('missing notice', f'OpenStreetMap in {p}')
 # 5 the viewer must run from any plain web server and load nothing from elsewhere
 for p, t in own.items():

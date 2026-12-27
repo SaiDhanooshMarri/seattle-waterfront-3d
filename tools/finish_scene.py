@@ -14,7 +14,7 @@ for c in d['crossings']:
             q = e + n * s
             if S.kerb_dist(*q) > 0: break
         else: continue
-        if abs(q).max() > S.HX - 4 or S.kerb_dist(*(q + n * 1.4)) < .7 or S.shore_dist(*q) < 2 or S.wall_dist(*(q + n * 1.2)) < .4: continue
+        if (np.abs(q) > np.array([S.HX, S.HY]) - 4).any() or S.kerb_dist(*(q + n * 1.4)) < .7 or S.shore_dist(*q) < 2 or S.wall_dist(*(q + n * 1.2)) < .4: continue
         g = np.array([S.kerb_dist(q[0] + .5, q[1]) - S.kerb_dist(q[0] - .5, q[1]), S.kerb_dist(q[0], q[1] + .5) - S.kerb_dist(q[0], q[1] - .5)]); g /= max(np.hypot(*g), 1e-6)
         if g @ n < .5 or any(np.hypot(*(q - r)) < 2.4 for r, _ in ramps): continue
         ramps.append((q, g))
