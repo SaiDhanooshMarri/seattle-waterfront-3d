@@ -10,6 +10,8 @@ Everything not listed as somebody else's work was written or drawn for this proj
 | USGS 3D Elevation Program, elevation service | https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer | U.S. public domain, credit "Map services and data available from U.S. Geological Survey, National Geospatial Program" | Resampled to the local frame, smoothed under streets, used for the ground and the hills at the horizon |
 | USGS lidar survey WA_KingCo_1_2021 | https://registry.opendata.aws/usgs-lidar/ | U.S. public domain; survey record at NOAA lists CC0, credit "USGS, NV5 Geospatial" | Roof heights, tree places and tree sizes measured from the points; the points themselves are not included |
 
+The park along the shore (`data/park_v1.json`, `data/park_v1.solid.npz`, `data/park_bikes.json`, made by `tools/build_park.py`) uses the outlines of beds, lawn, playground area and bike path and the place of the fountain from the same OpenStreetMap extract. No new source was added. The wheel, playground, fountain, kiosks, benches, extra trees and planting are own designs, not models of real objects.
+
 ## Textures and models (Poly Haven, all CC0 1.0, https://polyhaven.com/license)
 Made smaller (1024 x 1024), channels repacked; models converted to a plain binary file. CC0 asks for no credit; the authors are named with thanks.
 
@@ -48,10 +50,10 @@ the GGX reflection model, intelligent driver model (Treiber et al.), the publish
 ## Files in this repository
 | Files | Made by | Licence |
 |---|---|---|
-| `index.html`, `js/*.js`, `js/fx/*.js`, `test/*.mjs`, `tools/*.py`, `tools/*.mjs`, `tools/build_all.sh`, `robot/*.py`, `Open Seattle.bat`, `.gitignore`, `.nojekyll`, `release_files.txt` | this project | MIT |
-| `README.md`, `SOURCES.md`, `LICENSE`, `robot/README.md` | this project | MIT |
-| `data/*.json`, `data/seattle_v1.solid.npz`, `data/LICENSE.md` | this project, from OpenStreetMap and USGS | ODbL 1.0 |
-| `assets/wall_0_*.jpg`, `assets/wall_1_*.jpg`, `assets/wall_2_*.jpg` (bricks, drawn by `tools/make_bricks.py`), `assets/materials.json` | this project | MIT |
+| `index.html`, `js/*.js`, `js/fx/*.js`, `test/*.mjs`, `tools/*.py`, `tools/*.mjs`, `tools/build_all.sh`, `tools/build_tiles.sh`, `test/*.py`, `robot/*.py`, `Open Seattle.bat`, `.gitignore`, `.nojekyll`, `release_files.txt` | this project | MIT |
+| `README.md`, `SOURCES.md`, `THIRD_PARTY_NOTICES.md`, `tools/film.sh`, `LICENSE`, `robot/README.md` | this project | MIT |
+| `data/*.json`, `data/tiles/*.json`, `data/seattle_v1.solid.npz`, `data/seattle_large_*.solid.npz`, `data/park_v1.solid.npz`, `data/LICENSE.md` | this project, from OpenStreetMap and USGS | ODbL 1.0 |
+| `assets/wall_0_*.jpg`, `assets/wall_1_*.jpg`, `assets/wall_2_*.jpg` (bricks, drawn by `tools/make_bricks.py`), `assets/materials.json`, `assets/shaders.bin` (this project's shader texts, packed), `assets/start.jpg` (picture of the scene, keep the line "© OpenStreetMap contributors") | this project | MIT |
 | all other files in `assets/` | see the table above | CC0 1.0 |
 | `vendor/three/LICENSE`, `vendor/three/build/*.js`, `vendor/three/addons/utils/*.js` | three.js authors | MIT |
 | `screenshots/*.jpg` | this project | free to use; keep the line "© OpenStreetMap contributors" |

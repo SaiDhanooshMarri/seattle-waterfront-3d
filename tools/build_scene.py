@@ -9,8 +9,9 @@ from lidar import Lidar
 
 AREA = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'data', 'area.json')
 A, F, OSM, NEAR, CTX = load(AREA); LID = Lidar(F)
-HX, HY = A['half']; RES = .25; WATER = A.get('water', 1.3); rng = np.random.default_rng(A.get('seed', 7))
+HX, HY = A['half']; HALF = np.array([HX, HY], float); RES = .25; WATER = A.get('water', 1.3); rng = np.random.default_rng(A.get('seed', 7))
 STREET = {'primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'trunk'}
+OFF = np.array(A.get('offset', [0, 0]), float); TILE = 'offset' in A       # tiles of the larger area: same rules as the first square, own local frame
 r2 = lambda v: np.round(np.asarray(v, float), 2).tolist()
 G = lambda e: np.array(F.to([p['lon'] for p in e['geometry']], [p['lat'] for p in e['geometry']])).T
 tags = lambda e: e.get('tags', {})
@@ -53,14 +54,14 @@ def rounded(road, r, rad):
 crossings = [g for t, g in ways if t.get('footway') == 'crossing' and t.get('highway') == 'footway']
 def seg_dist(p, g):
     a, b = g[:-1], g[1:]; u = b - a; t = np.clip(((p - a) * u).sum(1) / np.maximum(1e-9, (u * u).sum(1)), 0, 1); q = a + u * t[:, None]; d = np.hypot(*(p - q).T); k = int(d.argmin()); return d[k], k, q[k]
-raw = [(t, g) for t, g in ways if t.get('highway') in STREET and t.get('tunnel') in (None, 'no') and int(float(t.get('layer', 0))) <= 0 and t.get('area') != 'yes']
+raw = [(t, g) for t, g in ways if t.get('highway') in STREET and t.get('tunnel') in (None, 'no') and (int(float(t.get('layer', 0))) <= 0 or TILE and t.get('bridge') == 'yes') and t.get('area') != 'yes']
 raw = [v for v in raw if v[1].mean(0)[0] > A.get('seawall_x', -1e9)]     # vehicle lanes on the piers are car parks here
-raw.sort(key=lambda v: abs(v[1].mean(0)).max())
+raw.sort(key=lambda v: (TILE and v[0].get('bridge') == 'yes', TILE and v[1].mean(0)[0] + OFF[0] < -67, abs(v[1].mean(0) + OFF).max()))
 raw_alley = [(t, g) for t, g in ways if t.get('highway') == 'service' and t.get('service') == 'alley' and 'tunnel' not in t and 'layer' not in t]
 measured = {}
 for c in crossings:                                       # a mapped crossing runs from kerb to kerb: its length is the width of the street
     L = np.hypot(*np.diff(c, axis=0).T).sum(); m = c.mean(0); u = (c[-1] - c[0]) / max(1e-6, np.hypot(*(c[-1] - c[0])))
-    if L < 5 or abs(m).max() > 900: continue
+    if L < 5 or abs(m + OFF).max() > 900: continue
     best = min(((*seg_dist(m, g), t, g) for t, g in raw), key=lambda v: v[0]); d, k, _, t, g = best; v = g[k + 1] - g[k]; v = v / max(1e-6, np.hypot(*v))
     if d < 5 and abs(u @ v) < .35: measured.setdefault(t.get('name'), []).append(L)
 names = {}; streets = []
@@ -190,6 +191,32 @@ gx, gy = np.meshgrid(np.arange(-HX, HX + 1.), np.arange(-HY, HY + 1.)); h = NEAR
 soft, flat = ND.gaussian_filter(h, 1.6), ND.gaussian_filter(h, 4.5); on = np.clip((5 - D.at(np.minimum(block, 9), gx, gy)) / 5, 0, 1); h = soft * (1 - on) + flat * on
 band = np.clip((A.get('promenade_x', -1e9) + 6 - gx) / 10, 0, 1) if 'promenade_x' in A else 0; level = ND.gaussian_filter(np.where(gx > A.get('seawall_x', -1e9) + 3, h, A.get('deck', 4.9)), (22, 9)); h = h * (1 - band) + level * band     # the promenade is an even surface
 onpier = np.clip((A.get('seawall_x', -1e9) + 4 - gx) / 6, 0, 1); h = h * (1 - onpier) + A.get('deck', 4.9) * onpier
+if TILE:                                                  # bridges lie on an embankment here: even slope from end to end, falling off beside the pavement
+    seg = [g for t, g in raw if t.get('bridge') == 'yes' and int(float(t.get('layer', 0))) > 0 and (np.abs(g) < 460).all(1).any()]
+    while seg:
+        c = seg.pop(); go = True
+        while go:
+            go = False
+            for i, q in enumerate(seg):
+                for a, b in ((q, c), (q[::-1], c)):
+                    if np.hypot(*(a[0] - c[-1])) < .5: c = np.vstack([c, a[1:]]); go = True; break
+                    if np.hypot(*(a[-1] - c[0])) < .5: c = np.vstack([a[:-1], c]); go = True; break
+                if go: seg.pop(i); break
+        L = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]; e = [float(NEAR.at(*c[0])), float(NEAR.at(*c[-1]))]; best = np.full(h.shape, 1e9); z = np.zeros(h.shape); w0 = max([q['width'] for q in streets if any(np.allclose(q['pts'][0], v, atol=.6) for v in c)] or [12]) / 2
+        for k in range(len(c) - 1):
+            u = c[k + 1] - c[k]; l = max(1e-6, float(np.hypot(*u))); t_ = np.clip(((gx - c[k][0]) * u[0] + (gy - c[k][1]) * u[1]) / l ** 2, 0, 1); d = np.hypot(gx - c[k][0] - t_ * u[0], gy - c[k][1] - t_ * u[1]); m = d < best; best[m] = d[m]; z[m] = (e[0] + (e[1] - e[0]) * (L[k] + t_ * l) / L[-1])[m]
+        w = np.clip((w0 + 4 + 7 - best) / 7, 0, 1); w = w * w * (3 - 2 * w); h = h * (1 - w) + z * w; print('embankment', round(float(L[-1])), 'm', [round(v, 1) for v in e])
+if TILE:                                                  # the ground meets the parts built before exactly at the shared edge; the difference fades out over 40 m
+    from scene_io import Scene; order = ['n', 's', 'ne', 'e', 'se']; parts = [((0, 0), Scene())]
+    for k in order[:order.index(A['name'].split('_')[1])]: q = json.load(open(os.path.join(ROOT, 'data', 'tiles', k + '.area.json'))); parts.append((q['offset'], Scene(os.path.join(ROOT, 'data', q['name'] + '.scene.json'))))
+    for (ox, oy), S_ in parts:
+        X0, Y0 = np.arange(-HX, HX + 1.) + OFF[0] - ox, np.arange(-HY, HY + 1.) + OFF[1] - oy; inx, iny = np.abs(X0) <= S_.HX, np.abs(Y0) <= S_.HY; ref = np.full(h.shape, np.nan)
+        if inx.any() and iny.any(): ref[np.ix_(iny, inx)] = S_.H[np.ix_((Y0[iny] + S_.HY).astype(int), (X0[inx] + S_.HX).astype(int))]
+        for sel, axis in ((np.s_[0, :], 0), (np.s_[-1, :], 0), (np.s_[:, 0], 1), (np.s_[:, -1], 1)):
+            r = ref[sel]; ok = np.isfinite(r)
+            if ok.sum() < 3: continue
+            i = np.arange(len(r)); diff = np.interp(i, i[ok], (r - h[sel])[ok]); far = np.abs(np.arange(h.shape[axis]) - (0 if sel in (np.s_[0, :], np.s_[:, 0]) else h.shape[axis] - 1)); w = np.clip(1 - far / 40, 0, 1); w = w * w * (3 - 2 * w); out = np.clip(1 - np.maximum(i[ok][0] - i, i - i[ok][-1]) / 40, 0, 1)
+            h += np.outer(w, diff * out) if axis == 0 else np.outer(diff * out, w); print('edge fitted to', (ox, oy), 'mean', round(float(np.abs(diff[ok]).mean()), 2), 'highest', round(float(np.abs(diff[ok]).max()), 2), 'm')
 HG = lambda x, y: (lambda r: r if np.ndim(x) else float(r[0]))(ND.map_coordinates(h, [np.atleast_1d(np.asarray(y, float)) + HY, np.atleast_1d(np.asarray(x, float)) + HX], order=1, mode='nearest'))
 
 # ---------------------------------------------------------------- crossings, stop lines, lane lines
@@ -209,7 +236,7 @@ for p in sig + [q for q in {tuple(np.round(s['pts'][e], 1)) for s, e in ends} if
 cross = []
 for c in crossings:
     m = c.mean(0)
-    if abs(m).max() > HX - 3: continue
+    if (np.abs(m) > HALF - 3).any(): continue
     p = walk(c, .25); s = D.at(block, p[:, 0], p[:, 1]); on = np.where(s < -.25)[0]
     if len(on) < 14: continue
     a, b = p[on[0]], p[on[-1]]
@@ -271,7 +298,7 @@ lim = np.minimum(block, shore * 9); CS = Grid(-HX, -HY, HX, HY, .5); half = lamb
 def thin(c, e): 
     def dp(a):
         if len(a) < 3: return a
-        u = a[-1] - a[0]; L = np.hypot(*u); d = np.abs(u[0] * (a[:, 1] - a[0, 1]) - u[1] * (a[:, 0] - a[0, 0])) / L if L > .5 else np.hypot(*(a - a[0]).T); k = int(d.argmax()); return np.vstack([dp(a[:k + 1])[:-1], dp(a[k:])]) if d[k] > e else a[[0, -1]]
+        u = a[-1] - a[0]; L = np.hypot(*u); d = np.abs(u[0] * (a[:, 1] - a[0, 1]) - u[1] * (a[:, 0] - a[0, 0])) / L if L > .5 else np.hypot(*(a - a[0]).T); k = int(d.argmax()); return np.vstack([dp(a[:k + 1])[:-1], dp(a[k:])]) if d[k] > e and 0 < k < len(a) - 1 else a[[0, -1]]
     return dp(c)
 kerbs = [c for c in contours(b5, 0, CS) if len(c) > 6]; shoreline = [c for c in contours(s5, 0, CS) if len(c) > 6]
 print('kerb loops', len(kerbs), 'shore loops', len(shoreline))
@@ -290,7 +317,7 @@ def face(p):                                              # direction towards th
 SMALL = {('emergency', 'fire_hydrant'): 'hydrant', ('highway', 'street_lamp'): 'lamp', ('amenity', 'waste_basket'): 'bin', ('amenity', 'bench'): 'bench', ('amenity', 'bicycle_parking'): 'bikerack', ('barrier', 'bollard'): 'bollard', ('natural', 'tree'): 'tree'}
 for t, p in nodes:
     for (k, v), typ in SMALL.items():
-        if t.get(k) == v and abs(p).max() < HX: put(typ, p, face(p), 'map', .5, **({'s': round(float(rng.uniform(.75, 1.15)), 2)} if typ == 'tree' else {}))
+        if t.get(k) == v and (np.abs(p) < HALF).all(): put(typ, p, face(p), 'map', .5, **({'s': round(float(rng.uniform(.75, 1.15)), 2)} if typ == 'tree' else {}))
 signals = []
 for i, hb in enumerate(hubs):                             # signal posts: one for every approach, on the far right corner
     arms = []
@@ -303,7 +330,7 @@ for i, hb in enumerate(hubs):                             # signal posts: one fo
             if 0 <= jb < len(w): v = w[j] - w[jb]; v = v / np.hypot(*v)
             else: continue                                # nothing comes from there
             if not any(v @ a[0] > .8 for a in arms): arms.append((v, s))
-    if abs(hb).max() > HX - 8: continue
+    if (np.abs(hb) > HALF - 8).any(): continue
     for v, s in arms:
         right = np.array([v[1], -v[0]]); best = None
         for f in np.arange(5, 16, .5):
@@ -312,7 +339,7 @@ for i, hb in enumerate(hubs):                             # signal posts: one fo
                 if .6 < b < 1.3 and (best is None or f + r < best[0]): best = (f + r, p, r)
         if best: put('signal', best[1], math.atan2(v[1], v[0]), 'made', 1., hub=i, arm=round(float(min(best[2] - 1, 8)), 2), phase=int(abs(v[1]) > abs(v[0])))
     signals.append(dict(p=r2(hb), id=i))
-drives = [np.array(p) for t, p in nodes if t.get('kerb') == 'lowered' and abs(p).max() < HX]
+drives = [np.array(p) for t, p in nodes if t.get('kerb') == 'lowered' and (np.abs(p) < HALF).all()]
 b1 = np.clip(block, -9, 30); order = 0
 for c in contours(half(b1), .75, CS):
     L = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
@@ -320,7 +347,7 @@ for c in contours(half(b1), .75, CS):
     at = lambda s: np.array([np.interp(s, L, c[:, 0]), np.interp(s, L, c[:, 1])]); far = lambda p: min([np.hypot(*(p - m)) for m, _, _ in cut] + [99])
     for s in np.arange(6, L[-1], 1.):
         p = at(s)
-        if abs(p).max() > HX - 2 or D.at(shore, *p) < 1.5: continue
+        if (np.abs(p) > HALF - 2).any() or D.at(shore, *p) < 1.5: continue
         fc = face(p); k = int(s); d = far(p)
         if k % 27 == 0 and d > 5: put('lamp', p, fc, gap=2)
         elif k % 9 == 4 and d > 9 and D.at(bd, *p) > 2.6: put('tree', p + .25 * np.array([-math.cos(fc), -math.sin(fc)]), fc, gap=2.2, s=round(float(rng.uniform(.7, 1.1)), 2)) if rng.random() < .8 else None
@@ -344,10 +371,10 @@ for s in streets:
     if s['kind'] != 'street': continue
     p = walk(s['pts'], 1.); u, n = normals(p)
     for i in range(7, len(p), 23):
-        if abs(p[i]).max() < HX - 3 and D.at(shore, *p[i]) > 2: q = p[i] + n[i] * rng.uniform(-.3, .3) * s['width']; flat_things.append(['manhole', *r2(q), round(float(rng.uniform(0, 3)), 2)])
+        if (np.abs(p[i]) < HALF - 3).all() and D.at(shore, *p[i]) > 2: q = p[i] + n[i] * rng.uniform(-.3, .3) * s['width']; flat_things.append(['manhole', *r2(q), round(float(rng.uniform(0, 3)), 2)])
 for c in kerbs:
     L = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
-    for s in np.arange(9, L[-1], 31): p = np.array([np.interp(s, L, c[:, 0]), np.interp(s, L, c[:, 1])]); f = face(p); flat_things.append(['drain', *r2(p + .32 * np.array([math.cos(f), math.sin(f)])), round(f, 2)]) if abs(p).max() < HX - 2 and D.at(shore, *p) > 2 else None
+    for s in np.arange(9, L[-1], 31): p = np.array([np.interp(s, L, c[:, 0]), np.interp(s, L, c[:, 1])]); f = face(p); flat_things.append(['drain', *r2(p + .32 * np.array([math.cos(f), math.sin(f)])), round(f, 2)]) if (np.abs(p) < HALF - 2).all() and D.at(shore, *p) > 2 else None
 cars = []
 for s in streets:                                         # parked cars in the parking lanes
     if s['kind'] != 'street' or s.get('park', 0) < 1.7: continue
@@ -394,6 +421,12 @@ for k in range(nz):
 print('mean sky visibility at 2 m', vol[0, ..., 0].mean().round(3))
 
 # ---------------------------------------------------------------- write
+if TILE:                                                  # a house on the border belongs to one tile only: first the first square, then the tiles in this order
+    order = ['', 'n', 's', 'ne', 'e', 'se']; me = A['name'].split('_')[1]; boxes = [((0, 0), (300, 300))] + [(a['offset'], a['half']) for a in (json.load(open(os.path.join(ROOT, 'data', 'tiles', k + '.area.json'))) for k in order[1:order.index(me)])]; keep = []
+    for i, b in enumerate(buildings):
+        q = np.array(buildings[b['of']]['poly']) + OFF; b['mine'] = buildings[b['of']]['near'] and not any((q.max(0) > np.array(o) - h).all() and (q.min(0) < np.array(o) + h).all() for o, h in boxes)
+        if b['mine']: keep.append(i)
+    new = {k: j for j, k in enumerate(keep)}; buildings = [{**{k: v for k, v in buildings[i].items() if k != 'mine'}, 'near': True, 'of': new[buildings[i]['of']]} for i in keep]; print('houses of this tile', len(buildings))
 def pack(a): return base64.b64encode(zlib.compress(np.ascontiguousarray(a).tobytes(), 9)).decode()
 u8 = lambda a: np.clip(np.round(a), 0, 255).astype(np.uint8)
 blur = lambda m: ND.gaussian_filter(m.astype(np.float32), .8) * 255
@@ -421,4 +454,4 @@ for c in cross: d.line(q([c['a'], c['b']]), fill=(255, 255, 255), width=4)
 for s in stops: d.line(q([s['a'], s['b']]), fill=(255, 80, 80), width=2)
 for t in things: x, y = q([t['p'][:2]])[0]; d.ellipse([x - 2, y - 2, x + 2, y + 2], fill=dict(tree=(40, 170, 40), lamp=(255, 200, 0), signal=(255, 0, 0)).get(t['t'], (90, 90, 255)))
 for c in cars: x, y = q([c['p'][:2]])[0]; d.rectangle([x - 2, y - 2, x + 2, y + 2], fill=(0, 200, 220))
-im.save(os.path.join(ROOT, 'data', 'overview.png'))
+im.save(os.path.join(ROOT, 'data', 'raw', f"overview_{A['name']}.png"))

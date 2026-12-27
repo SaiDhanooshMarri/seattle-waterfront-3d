@@ -4,7 +4,7 @@
 `robot/city.py` reads it with numpy only and can add the city to a MuJoCo model.
 
 **Frozen.** Positions and sizes in v1 do not change any more, so a policy trained today still fits tomorrow. Looks (light, leaves, seasons, people, moving cars) may change.
-A larger area will be a new version that contains v1 unchanged. `python tools/freeze.py check` proves both: checksums of the file, and a comparison with what the viewer draws.
+The larger area (below) contains v1 unchanged. `python tools/freeze.py check` proves both: checksums of the file, and a comparison with what the viewer draws.
 
 ## Frame
 Metres, z up. x runs uphill across the avenues, y along the shore, towards the north-west. z = 0 is the NAVD88 zero, close to sea level; the water is at z = 1.3.
@@ -14,7 +14,7 @@ Quaternions are (w, x, y, z). Yaw is counted from +x, against the clock.
 ## Use
 ```python
 from city import City                       # run from robot/, or add it to sys.path
-c = City()
+c = City()                                  # City(park=True) adds the park layer: wheel, playground, new trees, benches
 c.surface(x, y)                             # height of street, pavement or ramp; numbers or arrays
 c.kerb_dist(x, y)                           # metres to the kerb, above 0 = pavement (limit 6)
 c.labels[int(c.label(x, y))]                # water street sidewalk crossing planting building parking deck steep stairs ramp
@@ -28,6 +28,18 @@ c.kind_of(model, geom_id)                   # 'building', 'car', 'tree_crown', '
 `mujoco()` options: `area` (build only a part, much faster), `grid` (0.25 m gives a sharp kerb for wheels and legs, 0.5 m is enough for drones),
 `crowns` (True solid, False only visible, None left out), `far` (houses outside the square), `small` (wires, bicycles, posts and so on).
 Geom group 1 is what a camera or lidar sees, group 2 the water surface (no contact), group 3 only touches: the thin panels that stand for the cables of the railings.
+
+## The larger area: 900 x 1800 m
+Five parts lie around the first square: `data/seattle_large_{n,s,ne,e,se}.solid.npz`, same format, each in its own local frame (`meta.offset` is its middle, `meta.half` its half size). All six together cover x = -300 to 600, y = -900 to 900.
+```python
+from large import LargeCity
+L = LargeCity()                             # or LargeCity(('n', 's')) for some parts
+L.surface(x, y); L.kerb_dist(x, y); L.shore_dist(x, y); L.label(x, y)      # one frame, that of v1
+simple, convex = L.solids()                 # every solid of all parts, each house once
+c, offset = L.parts[1]; c.mujoco(area=...)  # one part as a MuJoCo model, in its local frame
+```
+Inside the first square every answer is that of v1. Lanes, signals and moving traffic exist in the first square only. Unlike v1, the outer parts are not frozen yet.
+Bridges over streets lie on an embankment there. `python robot/check_large.py` compares v1 point by point, measures the steps where parts meet (highest: 7 cm, at one steep cut) and drops boxes in every part.
 
 ## In the file
 | arrays | content |
